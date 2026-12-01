@@ -1194,11 +1194,31 @@ class ApplicationValidator(Validator):
         self.filepath = app_path.resolve()
         return xml_dict
 
+    @property
+    def violation_level(self):
+        """
+        The severity of a base class violation in the definition.
+
+        Application definitions that have been approved by the NeXus
+        advisory committee are in the "applications" folder of the
+        definitions, and their violations are reported as warnings. The
+        violations of any other definition, such as those in the
+        "contributed_definitions" folder or outside the definitions
+        directory, are reported as errors.
+        """
+        if (self.applications is not None
+                and self.filepath.is_relative_to(self.applications.resolve())):
+            return 'warning'
+        return 'error'
+
     def check_base_class(self, group_validator, nxgroup):
         """
-        Reports a warning if a group required by the application
+        Reports a violation if a group required by the application
         definition is not allowed in its parent by the parent's base
         class.
+
+        The violation is logged with the level given by
+        `violation_level`.
 
         Parameters
         ----------
@@ -1210,7 +1230,7 @@ class ApplicationValidator(Validator):
         for level, message in group_validator.check_in_parent(nxgroup):
             if level == 'error':
                 self.log(f'{message}, but it is used by the application '
-                         'definition', level='warning')
+                         'definition', level=self.violation_level)
 
     def check_definition(self):
         """
@@ -1229,10 +1249,11 @@ class ApplicationValidator(Validator):
         -------
         list of tuple
             A list of (message, path, severity) tuples. The severity is
-            always 'warning'. An empty list means no violations were
-            found.
+            given by `violation_level`. An empty list means no
+            violations were found.
         """
         results = []
+        severity = self.violation_level
 
         def walk(xml_dict, parent_class, path):
             for key, tag in valid_items(xml_dict.get('group', {})).items():
@@ -1246,14 +1267,14 @@ class ApplicationValidator(Validator):
                 if not get_validator(nxclass,
                                      definitions=self.definitions).valid_class:
                     results.append((f'{nxclass} is not a valid base class',
-                                    group_path, 'warning'))
+                                    group_path, severity))
                     continue
                 group_validator = get_validator(parent_class,
                                                 definitions=self.definitions)
                 for level, message in group_validator.check_group_in_class(
                         parent_class, name, nxclass):
                     if level == 'error':
-                        results.append((message, group_path, 'warning'))
+                        results.append((message, group_path, severity))
                 walk(tag, nxclass, group_path)
 
         root_class = self.xml_dict.get('@type')
@@ -1263,7 +1284,7 @@ class ApplicationValidator(Validator):
             if not get_validator(root_class,
                                  definitions=self.definitions).valid_class:
                 results.append((f'{root_class} is not a valid base class',
-                                root_path, 'warning'))
+                                root_path, severity))
                 return results
             walk(self.xml_dict, root_class, root_path)
         return results

@@ -256,8 +256,10 @@ def test_application_reports_base_class_violation_as_warning(definitions):
                     'used by the application definition')]
 
 
-def write_application(definitions, content, attributes='', name='NXapp'):
-    write_nxdl(definitions, name, folder='applications',
+def write_application(definitions, content, attributes='', name='NXapp',
+                      folder='applications'):
+    (definitions / folder).mkdir(exist_ok=True)
+    write_nxdl(definitions, name, folder=folder,
                content=f'<group type="NXentry">{content}</group>',
                attributes=attributes)
 
@@ -355,6 +357,40 @@ def test_application_partial_name_group_matches_partial_base_group(
         'nameType="partial"/></group>')
 
     assert check_groups(definitions) == []
+
+
+@pytest.mark.parametrize('folder, severity', [
+    ('applications', 'warning'),
+    ('contributed_definitions', 'error')])
+def test_violation_severity_depends_on_definition_folder(
+        definitions, folder, severity):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_nxdl(definitions, 'NXsource')
+    write_application(definitions, '<group type="NXsource"/>', folder=folder)
+    entry = NXentry(NXsource())
+    validator = ApplicationValidator('NXapp', definitions=definitions)
+    group_validator = GroupValidator('NXentry', definitions=definitions)
+
+    validator.check_base_class(group_validator, entry['source'])
+
+    assert [level for _, level, _ in validator.logged_messages] == [severity]
+    assert [s for _, _, s in validator.check_definition()] == [severity]
+
+
+def test_definition_outside_definitions_tree_reports_errors(
+        definitions, tmp_path_factory):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_nxdl(definitions, 'NXsource')
+    path = tmp_path_factory.mktemp('external') / 'NXapp.nxdl.xml'
+    path.write_text(DEFINITION.format(
+        name='NXapp', attributes='',
+        content='<group type="NXentry"><group type="NXsource"/></group>'))
+
+    validator = ApplicationValidator(str(path), definitions=definitions)
+
+    assert [s for _, _, s in validator.check_definition()] == ['error']
 
 
 def test_base_class_file_is_not_checked_as_an_application(definitions):

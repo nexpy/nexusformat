@@ -11,14 +11,16 @@ import argparse
 import logging
 
 import nexusformat
-from nexusformat.nexus.validate import lint_nxdl, log, log_summary, logger
+from nexusformat.nexus.validate import (check_application, lint_nxdl, log,
+                                       log_summary, logger)
 
 
 def main():
     parser = argparse.ArgumentParser(
         prog="nxlint",
         description="Check NXDL application definition files for structural "
-                    "errors.")
+                    "errors and for groups that are not allowed by the "
+                    "NeXus base classes.")
     parser.add_argument("filename", nargs='+',
         help="NXDL file(s) to lint")
     parser.add_argument("-d", "--definitions", nargs=1,
@@ -56,6 +58,8 @@ def main():
         logger.total = {'warning': 0, 'error': 0}
 
         results = lint_nxdl(filename, definitions=definitions)
+        if not any(sev == 'error' for _, _, sev in results):
+            results += check_application(filename, definitions=definitions)
         if results:
             for message, location, severity in results:
                 log(f'[{location}] {message}' if location else message,
@@ -64,7 +68,8 @@ def main():
                 'reference at https://manual.nexusformat.org/nxdl.html',
                 level='all')
         else:
-            log(f'No structural errors found in "{filename}"', level='all')
+            log(f'No structural errors or base class violations found in '
+                f'"{filename}"', level='all')
 
         log_summary()
 

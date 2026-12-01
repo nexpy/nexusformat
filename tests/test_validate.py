@@ -254,3 +254,104 @@ def test_application_reports_base_class_violation_as_warning(definitions):
             in validator.logged_messages] == [
         ('warning', 'NXsource is an invalid class in NXentry, but it is '
                     'used by the application definition')]
+
+
+def write_application(definitions, content, attributes='', name='NXapp'):
+    write_nxdl(definitions, name, folder='applications',
+               content=f'<group type="NXentry">{content}</group>',
+               attributes=attributes)
+
+
+def check_groups(definitions, name='NXapp'):
+    return ApplicationValidator(name, definitions=definitions
+                                ).check_definition()
+
+
+def test_application_group_not_allowed_in_parent_is_reported(definitions):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_nxdl(definitions, 'NXsource')
+    write_application(definitions,
+                      '<group type="NXdata"/><group type="NXsource"/>')
+
+    assert check_groups(definitions) == [
+        ('NXsource is an invalid class in NXentry', '/NXentry/NXsource',
+         'warning')]
+
+
+def test_application_without_violations_is_clean(definitions):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_application(definitions, '<group type="NXdata"/>')
+
+    assert check_groups(definitions) == []
+
+
+def test_application_nested_group_is_checked_against_its_parent(definitions):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_nxdl(definitions, 'NXsource')
+    write_application(
+        definitions, '<group type="NXdata"><group type="NXsource"/></group>')
+
+    assert check_groups(definitions) == [
+        ('NXsource is an invalid class in NXdata',
+         '/NXentry/NXdata/NXsource', 'warning')]
+
+
+def test_application_named_group_with_wrong_class_is_reported(definitions):
+    write_nxdl(definitions, 'NXentry',
+               content='<group name="data" type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_nxdl(definitions, 'NXsource')
+    write_application(definitions, '<group name="data" type="NXsource"/>')
+
+    assert check_groups(definitions) == [
+        ('data should have a class of NXdata, not NXsource',
+         '/NXentry/data', 'warning')]
+
+
+def test_application_allows_extra_groups_when_base_class_does(definitions):
+    write_nxdl(definitions, 'NXentry', attributes='extends="NXobject" '
+               'ignoreExtraGroups="true"')
+    write_nxdl(definitions, 'NXsource')
+    write_application(definitions, '<group type="NXsource"/>')
+
+    assert check_groups(definitions) == []
+
+
+def test_application_unknown_class_is_reported(definitions):
+    write_nxdl(definitions, 'NXentry', attributes='extends="NXobject" '
+               'ignoreExtraGroups="true"')
+    write_application(definitions, '<group type="NXmissing"/>')
+
+    assert check_groups(definitions) == [
+        ('NXmissing is not a valid base class', '/NXentry/NXmissing',
+         'warning')]
+
+
+def test_extended_application_groups_are_checked(definitions):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdata"/>')
+    write_nxdl(definitions, 'NXdata')
+    write_nxdl(definitions, 'NXsource')
+    write_application(definitions, '<group type="NXsource"/>', name='NXbase')
+    write_application(definitions, '<group type="NXdata"/>',
+                      attributes='extends="NXbase"')
+
+    assert [m for m, _, _ in check_groups(definitions)] == [
+        'NXsource is an invalid class in NXentry']
+
+
+def test_application_partial_name_group_matches_partial_base_group(
+        definitions):
+    write_nxdl(definitions, 'NXentry', content='<group type="NXdetector"/>')
+    write_nxdl(definitions, 'NXdetector',
+               content='<group name="CHANNELNAME_channel" '
+               'type="NXdetector_channel" nameType="partial"/>')
+    write_nxdl(definitions, 'NXdetector_channel')
+    write_application(
+        definitions, '<group type="NXdetector">'
+        '<group name="CHANNELNAME_channel" type="NXdetector_channel" '
+        'nameType="partial"/></group>')
+
+    assert check_groups(definitions) == []

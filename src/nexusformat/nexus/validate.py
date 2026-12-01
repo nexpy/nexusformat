@@ -1500,14 +1500,16 @@ def check_application(application, definitions=None):
         location of the group within the definition. An empty list means
         no violations were found.
     """
-    base_class = (get_definitions(definitions=definitions) / 'base_classes'
-                  / f'{application}.nxdl.xml')
-    if base_class.exists():
-        return []
+    if Path(application).is_file():
+        filepath = Path(application)
+    else:
+        filepath = (get_definitions(definitions=definitions) / 'base_classes'
+                    / f'{application}.nxdl.xml')
     try:
-        validator = ApplicationValidator(application, definitions=definitions)
-        if parse_nxdl(validator.filepath).get('category') == 'base':
+        if (filepath.is_file()
+                and parse_nxdl(filepath).get('category') == 'base'):
             return []
+        validator = ApplicationValidator(application, definitions=definitions)
         return validator.check_definition()
     except NeXusError as e:
         return [(str(e), '', 'error')]

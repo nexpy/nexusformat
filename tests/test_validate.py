@@ -8,7 +8,7 @@ from nexusformat.nexus import (NeXusError, NXdata, NXentry, NXfield,
                                NXsource)
 from nexusformat.nexus.utils import xml_to_dict
 from nexusformat.nexus.validate import (ApplicationValidator, FieldValidator,
-                                        GroupValidator)
+                                        GroupValidator, check_application)
 
 
 def get_dimensions(required=None):
@@ -355,3 +355,14 @@ def test_application_partial_name_group_matches_partial_base_group(
         'nameType="partial"/></group>')
 
     assert check_groups(definitions) == []
+
+
+def test_base_class_file_is_not_checked_as_an_application(definitions):
+    write_nxdl(definitions, 'NXcomponent')
+    write_nxdl(definitions, 'NXdetector',
+               attributes='category="base" extends="NXcomponent"',
+               content='<group type="NXdata"/>')
+    path = definitions / 'base_classes' / 'NXdetector.nxdl.xml'
+
+    assert check_application(path, definitions=definitions) == []
+    assert check_application('NXdetector', definitions=definitions) == []

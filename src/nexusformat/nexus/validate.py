@@ -588,41 +588,65 @@ class GroupValidator(Validator):
             A list of (level, message) tuples describing the result. It
             is empty if the group has no parent or is an NXroot group.
         """
-        results = []
         parent_group = group.nxgroup
         if group.nxclass == 'NXroot' or parent_group is None:
-            return results
-        parent_validator = get_validator(parent_group.nxclass,
+            return []
+        return self.check_group_in_class(parent_group.nxclass, group.nxname,
+                                         group.nxclass)
+
+    def check_group_in_class(self, parent_class, name, nxclass):
+        """
+        Checks whether a group is allowed in a parent group of a given
+        base class.
+
+        Parameters
+        ----------
+        parent_class : str
+            The name of the base class of the parent group.
+        name : str or None
+            The name of the group. If it is None, only the class of the
+            group is checked.
+        nxclass : str
+            The base class of the group.
+
+        Returns
+        -------
+        list of tuple
+            A list of (level, message) tuples describing the result.
+        """
+        results = []
+        parent_validator = get_validator(parent_class,
                                          definitions=self.definitions)
         parsed = False
-        if group.nxname in parent_validator.valid_groups:
-            cls = parent_validator.valid_groups[group.nxname].get('@type')
-            if cls is not None and group.nxclass != cls:
+        if name is not None and name in parent_validator.valid_groups:
+            cls = parent_validator.valid_groups[name].get('@type')
+            if cls is not None and nxclass != cls:
                 results.append(('error',
-                                f'{group.nxname} should have a class of '
-                                f'{cls}, not {group.nxclass}'))
+                                f'{name} should have a class of '
+                                f'{cls}, not {nxclass}'))
             parsed = True
-        elif parent_validator.partial_groups:
+        elif name is not None and parent_validator.partial_groups:
             for partial_name in parent_validator.partial_groups:
-                if match_strings(partial_name, group.nxname):
+                if match_strings(partial_name, name):
                     results.append(('info',
                                     f'This group name matches "{partial_name}"'
-                                    f', which is allowed in '
-                                    f'{parent_group.nxclass}'))
+                                    f', which is allowed in {parent_class}'))
                     parsed = True
         if not parsed:
-            if group.nxclass in parent_validator.valid_groups:
+            partial_classes = [group.get('@type') for group
+                               in parent_validator.partial_groups.values()]
+            if (nxclass in parent_validator.valid_groups
+                    or (name is None and nxclass in partial_classes)):
                 results.append(('info', 'This group is a valid class in '
-                                f'{parent_group.nxclass}'))
+                                f'{parent_class}'))
             elif parent_validator.ignoreExtraGroups:
                 results.append(('info',
-                                f'{group.nxclass} is not defined in '
-                                f'{parent_group.nxclass}. '
+                                f'{nxclass} is not defined in {parent_class}. '
                                 'Additional classes are allowed.'))
             else:
                 results.append(('error',
-                                f'{group.nxclass} is an invalid class in '
-                                f'{parent_group.nxclass}'))
+                                f'{nxclass} is an invalid class in '
+                                f'{parent_class}'))
         return results
 
     def validate(self, group, parent=None, indent=0, level=None):
@@ -1170,11 +1194,31 @@ class ApplicationValidator(Validator):
         self.filepath = app_path.resolve()
         return xml_dict
 
+    @property
+    def violation_level(self):
+        """
+        The severity of a base class violation in the definition.
+
+        Application definitions that have been approved by the NeXus
+        advisory committee are in the "applications" folder of the
+        definitions, and their violations are reported as warnings. The
+        violations of any other definition, such as those in the
+        "contributed_definitions" folder or outside the definitions
+        directory, are reported as errors.
+        """
+        if (self.applications is not None
+                and self.filepath.is_relative_to(self.applications.resolve())):
+            return 'warning'
+        return 'error'
+
     def check_base_class(self, group_validator, nxgroup):
         """
-        Reports a warning if a group required by the application
+        Reports a violation if a group required by the application
         definition is not allowed in its parent by the parent's base
         class.
+
+        The violation is logged with the level given by
+        `violation_level`.
 
         Parameters
         ----------
@@ -1186,7 +1230,64 @@ class ApplicationValidator(Validator):
         for level, message in group_validator.check_in_parent(nxgroup):
             if level == 'error':
                 self.log(f'{message}, but it is used by the application '
-                         'definition', level='warning')
+                         'definition', level=self.violation_level)
+
+    def check_definition(self):
+        """
+        Checks the groups of the application definition against the
+        base classes.
+
+        Every group in the definition, including those inherited from
+        an extended definition, is checked against the base class of the
+        group that contains it. A group is reported if its class is not
+        allowed in the parent class, if a fixed name is defined in the
+        parent class with a different class, or if its class has no
+        NXDL file. The root group of the definition has no parent and is
+        only checked for having an NXDL file.
+
+        Returns
+        -------
+        list of tuple
+            A list of (message, path, severity) tuples. The severity is
+            given by `violation_level`. An empty list means no
+            violations were found.
+        """
+        results = []
+        severity = self.violation_level
+
+        def walk(xml_dict, parent_class, path):
+            for key, tag in valid_items(xml_dict.get('group', {})).items():
+                if '@type' in tag:
+                    name, nxclass = key, tag['@type']
+                else:
+                    name, nxclass = None, key
+                group_path = f'{path}/{name or nxclass}'
+                if check_nametype(tag) != 'specified':
+                    name = None
+                if not get_validator(nxclass,
+                                     definitions=self.definitions).valid_class:
+                    results.append((f'{nxclass} is not a valid base class',
+                                    group_path, severity))
+                    continue
+                group_validator = get_validator(parent_class,
+                                                definitions=self.definitions)
+                for level, message in group_validator.check_group_in_class(
+                        parent_class, name, nxclass):
+                    if level == 'error':
+                        results.append((message, group_path, severity))
+                walk(tag, nxclass, group_path)
+
+        root_class = self.xml_dict.get('@type')
+        root_path = ''
+        if root_class is not None:
+            root_path = f'/{self.xml_dict.get("@name", root_class)}'
+            if not get_validator(root_class,
+                                 definitions=self.definitions).valid_class:
+                results.append((f'{root_class} is not a valid base class',
+                                root_path, severity))
+                return results
+            walk(self.xml_dict, root_class, root_path)
+        return results
 
     def validate_group(self, xml_dict, nxgroup, indent=0):
         """
@@ -1366,6 +1467,7 @@ def validate_application(filename, path=None, application=None,
 
             lint_results = lint_nxdl(validator.filepath,
                                      definitions=definitions)
+            lint_results += validator.check_definition()
             if lint_results:
                 n_errors = sum(
                     1 for _, _, sev in lint_results if sev == 'error')
@@ -1393,6 +1495,45 @@ def validate_application(filename, path=None, application=None,
         return
 
     return log_summary()
+
+
+def check_application(application, definitions=None):
+    """
+    Checks an application definition against the NeXus base classes.
+
+    Each group in the application definition is checked against the base
+    class of the group that contains it, so that the definition does not
+    use groups that the base classes do not allow.
+
+    Parameters
+    ----------
+    application : str or Path
+        The name of the application definition or the path to its NXDL
+        file.
+    definitions : str or Path, optional
+        The path to the directory containing the NeXus definitions
+        (default is None).
+
+    Returns
+    -------
+    list of tuple
+        A list of (message, path, severity) tuples, where path is the
+        location of the group within the definition. An empty list means
+        no violations were found.
+    """
+    if Path(application).is_file():
+        filepath = Path(application)
+    else:
+        filepath = (get_definitions(definitions=definitions) / 'base_classes'
+                    / f'{application}.nxdl.xml')
+    try:
+        if (filepath.is_file()
+                and parse_nxdl(filepath).get('category') == 'base'):
+            return []
+        validator = ApplicationValidator(application, definitions=definitions)
+        return validator.check_definition()
+    except NeXusError as e:
+        return [(str(e), '', 'error')]
 
 
 def lint_nxdl(filepath, definitions=None):

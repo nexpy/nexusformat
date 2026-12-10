@@ -673,12 +673,8 @@ class GroupValidator(Validator):
         self.indent += 1
 
         if group.nxclass == 'NXgroup':
-            if getattr(parent, 'nxclass', None) == 'NXroot':
-                self.log('This group has no NeXus base class assigned '
-                         'and will not be inspected')
-            else:
-                self.log('This group has no NeXus base class assigned',
-                         level='error')
+            self.log('This group has no NeXus base class assigned and will '
+                     'not be validated', level='warning')
             self.output_log()
             return
 

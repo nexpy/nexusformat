@@ -8072,7 +8072,8 @@ class NXdata(NXgroup):
     def nxindices(self):
         """Dictionary of fields defined with axis indices."""
         indices = [axis for axis in self.attrs if axis.endswith('_indices')]
-        return {axis.strip('_indices'): self.attrs[axis] for axis in indices}
+        return {axis.removesuffix('_indices'): self.attrs[axis]
+                for axis in indices}
 
     @nxindices.setter
     def nxindices(self, indices):

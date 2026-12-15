@@ -624,6 +624,18 @@ def test_data_indices(arr2D):
     assert data.nxindices == {"x": 0, "z": [0, 1]}
 
 
+def test_axis_index_names(tmp_path):
+    data = NXdata(NXfield(np.zeros((2, 3)), name="counts"),
+                  (NXfield([1, 2], name="x"), NXfield([1, 2, 3], name="dx")))
+    data["time"] = NXfield([0., 1., 2.])
+    indices = {"x": 0, "dx": 1, "time": 1}
+    data.nxindices = indices
+    path = tmp_path / "axes.nxs"
+    NXroot(NXentry(data)).save(path)
+
+    assert nxload(path)["entry/data"].nxindices == indices
+
+
 def test_data_coordinates(arr1D):
 
     x = NXfield(arr1D, dtype=np.float64, name="x")

@@ -1320,7 +1320,7 @@ class NXFile:
         dict
             A dictionary of all the group entries.
         """
-        self.nxpath = group.nxpath
+        self.nxpath = group.nxfilepath
         children = self._readchildren()
         _entries = {}
         for child in children:

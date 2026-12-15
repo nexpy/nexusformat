@@ -211,6 +211,20 @@ def test_external_group_links(tmpdir, field1a, save):
     assert "units" in root["entry/g1_link/f1"].attrs
 
 
+def test_nested_external_group_uses_target_path(tmp_path):
+    # The link name also exists in the external file, but is not its target.
+    source = NXroot(entry=NXentry(NXgroup(name="instrument", value=40)),
+                    raw_entry=NXentry(NXgroup(name="instrument", value=-2)))
+    source.save(tmp_path / "source.nxs", mode="w")
+
+    root = NXroot()
+    root["raw_entry"] = NXlink(target="/entry", file=source.nxfilename)
+    root.save(tmp_path / "master.nxs", mode="w")
+
+    loaded = nxload(tmp_path / "master.nxs", recursive=False)
+    assert loaded["raw_entry/instrument/value"].nxvalue == 40
+
+
 def test_external_group_files(tmpdir, field1a):
 
     nxsetlock(10)

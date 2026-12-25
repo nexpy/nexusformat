@@ -7145,6 +7145,8 @@ class NXdata(NXgroup):
                                                   other.nxerrors**2)
                     else:
                         result.nxerrors = self.nxerrors
+                elif other.nxerrors:
+                    result.nxerrors = other.nxerrors
                 if self.nxweights:
                     if other.nxweights:
                         result.nxweights = self.nxweights + other.nxweights
@@ -7188,6 +7190,8 @@ class NXdata(NXgroup):
                                                   other.nxerrors**2)
                     else:
                         result.nxerrors = self.nxerrors
+                elif other.nxerrors:
+                    result.nxerrors = other.nxerrors
                 if self.nxweights:
                     if other.nxweights:
                         result.nxweights = self.nxweights - other.nxweights
@@ -7233,7 +7237,10 @@ class NXdata(NXgroup):
                                           (self.nxerrors * other.nxsignal)**2 +
                                           (other.nxerrors * self.nxsignal)**2)
                     else:
-                        result.nxerrors = self.nxerrors
+                        result.nxerrors = np.abs(self.nxerrors *
+                                                 other.nxsignal)
+                elif other.nxerrors:
+                    result.nxerrors = np.abs(other.nxerrors * self.nxsignal)
                 if self.nxweights:
                     if other.nxweights:
                         result.nxweights = self.nxweights * other.nxweights
@@ -7245,7 +7252,7 @@ class NXdata(NXgroup):
         else:
             result[self.nxsignal.nxname] = self.nxsignal * other
             if self.nxerrors:
-                result.nxerrors = self.nxerrors * other
+                result.nxerrors = np.abs(self.nxerrors * other)
             if self.nxweights:
                 result.nxweights = self.nxweights * other
             return result
@@ -7299,16 +7306,20 @@ class NXdata(NXgroup):
                              np.sqrt(
                                 self.nxerrors ** 2 +
                                 (result[self.nxsignal.nxname] * other.nxerrors)
-                                ** 2) / other.nxsignal)
+                                ** 2) / np.abs(other.nxsignal))
                     else:
-                        result.nxerrors = self.nxerrors
+                        result.nxerrors = np.abs(self.nxerrors /
+                                                 other.nxsignal)
+                elif other.nxerrors:
+                    result.nxerrors = np.abs(result[self.nxsignal.nxname] *
+                                             other.nxerrors / other.nxsignal)
                 return result
         elif isinstance(other, NXgroup):
             raise NeXusError("Cannot divide two arbitrary groups")
         else:
             result[self.nxsignal.nxname] = self.nxsignal / other
             if self.nxerrors:
-                result.nxerrors = self.nxerrors / other
+                result.nxerrors = np.abs(self.nxerrors / other)
             if self.nxweights:
                 result.nxweights = self.nxweights / other
             return result

@@ -214,6 +214,45 @@ def test_data_errors():
     assert np.array_equal(new_data.nxerrors, e1 * np.sqrt(1.25))
 
 
+@pytest.mark.parametrize("errors1", [None, [3.0, 6.0]])
+@pytest.mark.parametrize("errors2", [None, [0.5, 0.25]])
+def test_data_error_propagation(errors1, errors2):
+
+    s1, s2 = np.array([10.0, 20.0]), np.array([2.0, -4.0])
+    x = NXfield([0.0, 1.0], name="x")
+    data1 = NXdata(NXfield(s1, name="v"), x)
+    data2 = NXdata(NXfield(s2, name="w"), x)
+    if errors1:
+        data1.nxerrors = NXfield(errors1)
+    if errors2:
+        data2.nxerrors = NXfield(errors2)
+
+    # Values without errors are exact
+    e1 = np.array(errors1 or [0.0, 0.0])
+    e2 = np.array(errors2 or [0.0, 0.0])
+
+    for result, errors in [
+        (data1 + data2, np.hypot(e1, e2)),
+        (data1 - data2, np.hypot(e1, e2)),
+        (data1 * data2, np.hypot(e1 * s2, e2 * s1)),
+        (data1 / data2, np.hypot(e1 / s2, e2 * s1 / s2**2)),
+    ]:
+        if errors1 or errors2:
+            assert result.nxerrors.nxname == "v_errors"
+            assert np.allclose(result.nxerrors, errors)
+        else:
+            assert result.nxerrors is None
+
+
+def test_data_errors_with_negative_factor():
+
+    data = NXdata(NXfield([10.0, 20.0], name="v"), NXfield([0.0, 1.0]))
+    data.nxerrors = NXfield([1.0, 2.0])
+
+    assert np.array_equal((data * -2).nxerrors, [2.0, 4.0])
+    assert np.array_equal((data / -2).nxerrors, [0.5, 1.0])
+
+
 def test_data_weights():
 
     y1 = NXfield(np.linspace(1, 10, 10), name="y")

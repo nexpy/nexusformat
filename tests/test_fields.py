@@ -95,6 +95,33 @@ def test_field_methods(arr, request):
     assert field.average(keepdims=True) == np.average(arr, keepdims=True)
 
 
+def test_field_min_max_along_axis():
+
+    arr = np.arange(20, dtype=np.float64).reshape(5, 4)[::-1] % 7
+    field = NXfield(arr)
+
+    for axis in (0, 1, -1, (0, 1)):
+        assert np.array_equal(field.min(axis), np.min(arr, axis))
+        assert np.array_equal(field.max(axis=axis), np.max(arr, axis=axis))
+    assert field.min(0, keepdims=True).shape == (1, arr.shape[1])
+
+    # NaNs and infinite values are still ignored
+    arr[0, 0] = np.nan
+    arr[1, 0] = -np.inf
+    arr[2, 0] = np.inf
+    field = NXfield(arr)
+    assert field.min() == np.min(arr[np.isfinite(arr)])
+    assert field.max() == np.max(arr[np.isfinite(arr)])
+    assert np.array_equal(field.min(0)[1:], np.min(arr[:, 1:], 0))
+    assert field.min(0)[0] == np.min(arr[3:, 0])
+    assert field.max(0)[0] == np.max(arr[3:, 0])
+
+    # integer fields keep their type
+    ifield = NXfield(np.arange(12).reshape(3, 4))
+    assert np.array_equal(ifield.max(1), [3, 7, 11])
+    assert ifield.min(0).dtype == ifield.dtype
+
+
 @pytest.mark.parametrize(
     "arr,idx", [("arr1D", np.s_[2:5]),
                 ("arr2D", np.s_[2:5, 2:5]),

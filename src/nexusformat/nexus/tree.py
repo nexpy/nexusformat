@@ -3764,11 +3764,19 @@ class NXfield(NXobject):
 
     def min(self, axis=None, **kwargs):
         """Return the minimum value of the array ignoring NaNs."""
-        return np.nanmin(self.nxdata[self.nxdata > -np.inf], axis, **kwargs)
+        data = self.nxdata
+        if np.issubdtype(data.dtype, np.floating):
+            # Infinite values are masked in place, so that the array keeps
+            # its shape and the minimum can be taken along an axis.
+            data = np.where(data > -np.inf, data, np.nan)
+        return np.nanmin(data, axis, **kwargs)
 
     def max(self, axis=None, **kwargs):
         """Return the maximum value of the array ignoring NaNs."""
-        return np.nanmax(self.nxdata[self.nxdata < np.inf], axis, **kwargs)
+        data = self.nxdata
+        if np.issubdtype(data.dtype, np.floating):
+            data = np.where(data < np.inf, data, np.nan)
+        return np.nanmax(data, axis, **kwargs)
 
     def sum(self, axis=None, **kwargs):
         """Return the sum of field values.
